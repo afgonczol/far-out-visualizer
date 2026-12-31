@@ -3,121 +3,185 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A psychedelic music visualizer that listens to whatever your computer is playing.">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' blob:">
 <title>Far Out - Music Visualizer</title>
-<style>
-  :root {
-    --glass: rgba(10, 6, 24, .62);
-    --line: rgba(255, 255, 255, .16);
-    --fg: #f4eeff;
-    --dim: #b9acd8;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: #000; color: var(--fg); overflow: hidden;
-    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  canvas#gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
-  body:not(.active) canvas#gl { cursor: none; }
-
-  /* ---------- landing overlay ---------- */
-  #overlay { position: fixed; inset: 0; display: grid; place-items: center; padding: 20px;
-    background: radial-gradient(ellipse at center, rgba(0,0,0,.25), rgba(0,0,0,.72)); transition: opacity .5s, visibility .5s; }
-  #overlay.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
-  .card { width: min(560px, 100%); padding: 28px 28px 22px; border-radius: 22px; background: var(--glass);
-    border: 1px solid var(--line); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
-    box-shadow: 0 20px 80px rgba(0,0,0,.6), 0 0 80px rgba(160, 80, 255, .18); }
-  h1 { margin: 0 0 2px; font-size: clamp(40px, 8vw, 62px); letter-spacing: .02em; line-height: 1;
-    background: linear-gradient(90deg, #ff4fd8, #ffd84f, #4fffa8, #4fc3ff, #b04fff, #ff4fd8); background-size: 300% 100%;
-    -webkit-background-clip: text; background-clip: text; color: transparent; animation: slide 6s linear infinite; }
-  @keyframes slide { to { background-position: 300% 0; } }
-  .sub { color: var(--dim); margin: 0 0 18px; }
-  button { font: inherit; color: var(--fg); cursor: pointer; border-radius: 12px; border: 1px solid var(--line);
-    background: rgba(255,255,255,.07); padding: 10px 14px; transition: background .15s, transform .1s, border-color .15s; }
-  button:hover { background: rgba(255,255,255,.15); border-color: rgba(255,255,255,.35); }
-  button:active { transform: scale(.98); }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  button.primary { width: 100%; padding: 15px 16px; font-size: 17px; font-weight: 650; border: 0; color: #12031f;
-    background: linear-gradient(90deg, #ff6ad5, #ffd86a, #6affc0, #6ac9ff); background-size: 200% 100%; animation: slide 5s linear infinite; }
-  button.primary:hover { filter: brightness(1.1); }
-  .help { color: var(--dim); font-size: 13px; margin: 8px 2px 14px; }
-  .help b, .help kbd { color: var(--fg); }
-  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-  #overlayMsg { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: rgba(255, 90, 120, .16); border: 1px solid rgba(255, 90, 120, .45); font-size: 14px; }
-  #deviceRow { margin: 0 0 12px; }
-  select { width: 100%; font: inherit; color: var(--fg); background: rgba(0,0,0,.4); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
-  .warn { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12.5px; }
-  .keys { margin-top: 10px; color: var(--dim); font-size: 12.5px; }
-  kbd { padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); background: rgba(255,255,255,.08); font: 12px ui-monospace, Consolas, monospace; }
-  #btnClose { position: absolute; top: 14px; right: 14px; padding: 4px 10px; }
-  body.nohud #btnClose { display: none; }
-
-  /* ---------- HUD ---------- */
-  #hud { position: fixed; left: 50%; bottom: 18px; transform: translate(-50%, 20px); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
-    padding: 8px 10px; border-radius: 16px; background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    opacity: 0; pointer-events: none; transition: opacity .35s, transform .35s; max-width: calc(100vw - 24px); }
-  body.active:not(.nohud) #hud { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
-  #hud button { padding: 7px 11px; font-size: 13.5px; }
-  #hud button.on { background: rgba(255,255,255,.22); border-color: rgba(255,255,255,.5); }
-  #sceneName { font-weight: 650; padding: 0 8px; min-width: 130px; text-align: center; }
-  #hud label { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 13px; }
-  input[type=range] { width: 90px; accent-color: #d86aff; }
-
-  /* ---------- toast / hints ---------- */
-  #toast { position: fixed; top: 6vh; left: 50%; transform: translateX(-50%); text-align: center; opacity: 0; pointer-events: none; transition: opacity .6s;
-    font-weight: 800; letter-spacing: .06em; text-shadow: 0 0 24px rgba(255, 100, 255, .9), 0 2px 8px rgba(0,0,0,.8); max-width: 90vw; }
-  #toast.show { opacity: 1; transition: opacity .15s; }
-  #toast.scene { font-size: clamp(26px, 5vw, 54px); text-transform: uppercase; }
-  #toast.info { font-size: 15px; font-weight: 600; letter-spacing: 0; padding: 8px 14px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); text-shadow: none; }
-  #silentHint { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); padding: 10px 16px; border-radius: 12px; max-width: min(640px, 92vw);
-    background: rgba(255, 170, 60, .18); border: 1px solid rgba(255, 170, 60, .55); font-size: 14px; text-align: center; backdrop-filter: blur(10px); }
-  #glError { position: fixed; inset: 20px; margin: 0; padding: 16px; overflow: auto; white-space: pre-wrap; background: #200; color: #fbb; border: 1px solid #f66; border-radius: 12px; font: 13px ui-monospace, Consolas, monospace; z-index: 99; }
-  [hidden] { display: none !important; }
-</style>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="src/style.css">
 </head>
 <body>
-<canvas id="gl"></canvas>
+<canvas id="gl" role="img" aria-label="Music visuals. Drag to paint, right-drag to bend them."></canvas>
 <pre id="glError" hidden></pre>
 
-<div id="toast"></div>
-<div id="silentHint" hidden>I'm not hearing anything. Is the music playing, and did you tick <b>Also share tab audio</b> in the picker? (Press <kbd>C</kbd> to pick again.)</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.6-4.6-9.3-9.2A5.2 5.2 0 0 1 12 6.7a5.2 5.2 0 0 1 9.3 4.1C19.6 15.4 12 20 12 20z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M11 3l1.9 5.6 5.6 1.9-5.6 1.900L11 18l-1.9-5.6-5.6-1.9 5.6-1.900zM19 15v5M16.5 17.500h5"/></symbol>
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-hide" viewBox="0 0 24 24"><path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6zM4 20L20 4"/></symbol>
+  <symbol id="i-bin" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h4l1.5-3h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.2"/></symbol>
+  <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" class="dot"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.500v15l12-7.500z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+</svg>
 
-<div id="hud">
-  <button id="btnNext" title="Next scene (Space)">Next &#9654;</button>
-  <span id="sceneName">-</span>
-  <button id="btnAuto" title="Auto-journey (A)">Auto</button>
-  <label title="Flash / motion intensity. Turn down for a chill vibe ([ and ])">Intensity <input id="intensity" type="range" min="0" max="1.5" step="0.05" value="1"></label>
-  <button id="btnSource" title="Change audio source (C)">Audio source</button>
-  <button id="btnFull" title="Fullscreen (F)">Fullscreen</button>
-</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="hint" role="status" hidden><span id="hintText"></span> <button id="hintPick">Pick again</button> <button id="hintClose" aria-label="Dismiss" class="icon"><svg><use href="#i-close"/></svg></button></div>
+<div id="recDot" hidden aria-hidden="true"></div>
 
-<div id="overlay">
-  <div class="card" style="position:relative">
-    <button id="btnClose" title="Close (Esc)">&times;</button>
+<nav id="hud" aria-label="Visualizer controls">
+  <div class="grp">
+    <button id="btnPrev" class="icon" title="Back to the last scene (&larr;)" aria-label="Previous scene"><svg><use href="#i-prev"/></svg></button>
+    <button id="sceneName" title="All scenes (G)">-</button>
+    <button id="btnNext" class="icon" title="Next scene (Space)" aria-label="Next scene"><svg><use href="#i-next"/></svg></button>
+  </div>
+  <div class="grp">
+    <button id="btnLove" class="icon" title="Love this scene (L)" aria-label="Favourite this scene" aria-pressed="false"><svg><use href="#i-heart"/></svg></button>
+    <button id="btnSurprise" class="icon" title="Surprise me: invent a new scene (X)" aria-label="Invent a new scene"><svg><use href="#i-spark"/></svg></button>
+    <button id="btnAuto" title="Auto-journey: change scenes with the music (A)" aria-pressed="true">Auto</button>
+  </div>
+  <label class="grp" title="How hard it flashes and kicks ([ and ])">Intensity <input data-set="intensity" type="range" min="0" max="1.5" step="0.05"></label>
+  <div class="grp">
+    <button id="btnColor" class="icon" title="Next colour palette (V)" aria-label="Next colour palette"><span id="swatch"></span></button>
+    <button id="btnTune" class="icon" title="Look and settings (T)" aria-label="Look and settings"><svg><use href="#i-tune"/></svg></button>
+    <button id="btnSound" title="Sound: what it's listening to"><span id="miniMeter" aria-hidden="true"><i></i><i></i><i></i><i></i></span> Sound</button>
+    <button id="btnFull" class="icon" title="Fullscreen (F)" aria-label="Fullscreen"><svg><use href="#i-full"/></svg></button>
+  </div>
+</nav>
+
+<aside id="panel" aria-label="Settings" inert>
+  <header>
+    <div role="tablist" aria-label="Settings sections">
+      <button role="tab" data-tab="scenes" id="tab-scenes" aria-controls="p-scenes">Scenes</button>
+      <button role="tab" data-tab="look" id="tab-look" aria-controls="p-look">Look</button>
+      <button role="tab" data-tab="sound" id="tab-sound" aria-controls="p-sound">Sound</button>
+      <button role="tab" data-tab="help" id="tab-help" aria-controls="p-help">Keys</button>
+    </div>
+    <button id="btnPanelClose" class="icon" aria-label="Close settings" title="Close (Esc)"><svg><use href="#i-close"/></svg></button>
+  </header>
+
+  <section role="tabpanel" id="p-scenes" aria-labelledby="tab-scenes">
+    <label class="check"><input type="checkbox" data-set="auto"> <span><b>Auto-journey</b><small>Changes scene on the drop, when a new song starts, or after a while</small></span></label>
+    <div class="field sub"><span>Pace</span><div class="seg" data-seg="pace"><button data-v="slow">Slow</button><button data-v="normal">Normal</button><button data-v="fast">Fast</button></div></div>
+    <label class="check"><input type="checkbox" data-set="onlyFavs"> <span>Only play my favourites</span></label>
+    <label class="check"><input type="checkbox" data-set="surprises"> <span>Mix in brand new scenes it makes up</span></label>
+    <div id="gallery"></div>
+  </section>
+
+  <section role="tabpanel" id="p-look" aria-labelledby="tab-look" hidden>
+    <h2>Colours</h2>
+    <div id="palettes"></div>
+    <label class="check"><input type="checkbox" data-set="palAuto"> <span>Change colours along the journey</span></label>
+    <h2>Mirror</h2>
+    <div class="seg wide" data-seg="mirror"><button data-v="0">Off</button><button data-v="2">2</button><button data-v="4">4</button><button data-v="6">6</button><button data-v="8">8</button><button data-v="12">12</button></div>
+    <h2>Feel</h2>
+    <label class="slide"><span>Intensity</span><input data-set="intensity" type="range" min="0" max="1.5" step="0.05"></label>
+    <label class="slide"><span>Speed</span><input data-set="speed" type="range" min="0.2" max="2" step="0.05"></label>
+    <label class="slide"><span>Trails</span><input data-set="trails" type="range" min="0" max="1" step="0.05"></label>
+    <label class="slide"><span>Colour drift</span><input data-set="colorSpeed" type="range" min="0" max="3" step="0.1"></label>
+    <label class="slide"><span>Brightness</span><input data-set="exposure" type="range" min="0.4" max="1.8" step="0.05"></label>
+    <label class="check"><input type="checkbox" data-set="soft"> <span><b>Soft flashes</b><small>Turns beats into slow swells. Gentler on the eyes, but not a medical safeguard</small></span></label>
+    <button id="btnReset">Reset colours and feel</button>
+    <h2>Picture quality</h2>
+    <div class="seg wide" data-seg="quality"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="medium">Med</button><button data-v="high">High</button><button data-v="ultra">Ultra</button></div>
+    <p class="note" id="perf"></p>
+  </section>
+
+  <section role="tabpanel" id="p-sound" aria-labelledby="tab-sound" hidden>
+    <p id="srcLine"></p>
+    <canvas id="meter" width="640" height="150" aria-hidden="true"></canvas>
+    <p class="note" id="meterNote"></p>
+    <div class="row2" id="fileRow" hidden>
+      <button id="btnFilePrev" class="icon" aria-label="Previous track"><svg><use href="#i-prev"/></svg></button>
+      <button id="btnFilePlay" class="icon" aria-label="Play or pause (P)"><svg><use id="playIcon" href="#i-pause"/></svg></button>
+      <button id="btnFileNext" class="icon" aria-label="Next track"><svg><use href="#i-next"/></svg></button>
+    </div>
+    <button id="btnChange">Change what it listens to</button>
+    <label class="slide"><span>Sensitivity</span><input data-set="sensitivity" type="range" min="0.4" max="2.5" step="0.05"></label>
+    <div id="volRow">
+      <label class="slide"><span>Volume</span><input data-set="volume" type="range" min="0" max="1" step="0.02"></label>
+      <label class="check"><input type="checkbox" data-set="muted"> <span>Mute<small>Volume is for the demo synth and your own files. Captured music plays from its own app.</small></span></label>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="p-help" aria-labelledby="tab-help" hidden>
+    <dl class="keys">
+      <div><dt><kbd>Space</kbd> <kbd>&rarr;</kbd></dt><dd>next scene</dd></div>
+      <div><dt><kbd>&larr;</kbd></dt><dd>back to the last one</dd></div>
+      <div><dt><kbd>1</kbd> - <kbd>0</kbd></dt><dd>the first ten scenes</dd></div>
+      <div><dt><kbd>X</kbd></dt><dd>surprise me: a brand new scene</dd></div>
+      <div><dt><kbd>L</kbd></dt><dd>love it (saves a surprise)</dd></div>
+      <div><dt><kbd>Del</kbd></dt><dd>never show me this one again</dd></div>
+      <div><dt><kbd>A</kbd></dt><dd>auto-journey on / off</dd></div>
+      <div><dt><kbd>V</kbd></dt><dd>next colour palette</dd></div>
+      <div><dt><kbd>K</kbd></dt><dd>mirror mode</dd></div>
+      <div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>intensity</dd></div>
+      <div><dt><kbd>F</kbd></dt><dd>fullscreen (or double-click)</dd></div>
+      <div><dt><kbd>H</kbd></dt><dd>hide every bit of UI</dd></div>
+      <div><dt><kbd>G</kbd> <kbd>T</kbd> <kbd>?</kbd></dt><dd>scenes, look, this list</dd></div>
+      <div><dt><kbd>S</kbd></dt><dd>save a picture</dd></div>
+      <div><dt><kbd>R</kbd></dt><dd>record a clip</dd></div>
+      <div><dt><kbd>C</kbd></dt><dd>change what it listens to</dd></div>
+      <div><dt><kbd>O</kbd></dt><dd>play music files (or drop them in)</dd></div>
+      <div><dt><kbd>P</kbd> <kbd>M</kbd></dt><dd>pause files, mute</dd></div>
+      <div><dt><kbd>Q</kbd></dt><dd>picture quality</dd></div>
+      <div><dt>drag</dt><dd>paint</dd></div>
+      <div><dt>right-drag</dt><dd>gravity well: bend everything</dd></div>
+    </dl>
+    <label class="check"><input type="checkbox" data-set="tips"> <span>Show small messages when I press a key</span></label>
+    <label class="check" id="onTopRow" hidden><input type="checkbox" data-set="onTop"> <span>Keep this window on top of others</span></label>
+  </section>
+
+  <footer>
+    <button id="btnSnap" title="Save a picture (S)"><svg><use href="#i-cam"/></svg> Save picture</button>
+    <button id="btnRec" title="Record a clip (R)"><svg><use href="#i-rec"/></svg> <span id="recLabel">Record clip</span></button>
+  </footer>
+</aside>
+
+<div id="overlay" role="dialog" aria-label="Choose what to listen to">
+  <div class="card">
+    <button id="btnClose" class="icon" title="Close (Esc)" aria-label="Close"><svg><use href="#i-close"/></svg></button>
     <h1>FAR OUT &#9774;</h1>
-    <p class="sub">Psychedelic music visualizer. Think old-school Windows Media Player, but melted.</p>
-    <p id="overlayMsg" hidden></p>
+    <p class="lede">Psychedelic visuals for whatever you're listening to.</p>
+    <p id="overlayMsg" role="alert" hidden></p>
 
-    <button id="btnCapture" class="primary">Capture my music (YouTube Music, Spotify, anything)</button>
-    <p class="help" id="captureHelp">In the picker choose the <b>Chrome Tab</b> playing music.youtube.com and tick <b>"Also share tab audio"</b>. Or choose <b>Entire Screen</b> and tick <b>"Share system audio"</b> to hear everything.</p>
+    <button id="btnCapture" class="primary">Listen to my music</button>
+    <ol class="steps" id="captureHelp">
+      <li>Play something on YouTube Music, Spotify, anything.</li>
+      <li>Press the button and pick the <b>tab</b> that's playing.</li>
+      <li>Switch on <b>Also share tab audio</b>, then Share.</li>
+    </ol>
 
-    <div class="row2">
-      <button id="btnMic">Mic / line-in</button>
-      <button id="btnDemo">Demo synth</button>
+    <div class="row4">
+      <button id="btnFiles">Play files</button>
+      <button id="btnMic">Microphone</button>
+      <button id="btnDemo">Demo beat</button>
+      <button id="btnWatch">Just watch</button>
     </div>
     <div id="deviceRow" hidden>
-      <select id="deviceSel" aria-label="Input device"></select>
+      <label for="deviceSel">Microphone or line-in</label>
+      <select id="deviceSel"></select>
       <div class="help" id="deviceHint"></div>
     </div>
-
-    <div class="keys"><kbd>Space</kbd> next scene &nbsp; <kbd>1</kbd>-<kbd>9</kbd> pick &nbsp; <kbd>A</kbd> auto &nbsp; <kbd>F</kbd> fullscreen &nbsp; <kbd>H</kbd> hide UI &nbsp; <kbd>[</kbd><kbd>]</kbd> intensity &nbsp; <kbd>Q</kbd> quality &nbsp; <kbd>C</kbd> audio source &nbsp; click + drag to paint</div>
-    <div class="warn">&#9888; Contains flashing lights and fast motion that may affect people with photosensitive epilepsy. Lower <b>Intensity</b> (or press <kbd>[</kbd>) for a calmer trip.</div>
+    <p class="help">Move the mouse for controls. Press <kbd>?</kbd> for every shortcut.</p>
+    <p class="warn">&#9888; Flashing lights and fast motion. If you're photosensitive, please skip this one. For a calmer trip: <button id="btnCalm" class="link" aria-pressed="false">start gently</button></p>
   </div>
 </div>
 
-<script>
-  // debug: index.html?timer drives the loop with setTimeout (for hidden/headless panes where rAF never fires)
-  if (/[?&]timer/.test(location.search)) window.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 16);
-</script>
+<div id="drop" hidden>Drop your music</div>
+<input id="fileInput" type="file" accept="audio/*,.mp3,.flac,.wav,.ogg,.opus,.m4a,.aac" multiple hidden>
+
+<script src="src/debug.js"></script>
 <script src="src/audio.js"></script>
 <script src="src/shaders.js"></script>
+<script src="src/scenes.js"></script>
+<script src="src/director.js"></script>
+<script src="src/renderer.js"></script>
 <script src="src/main.js"></script>
 </body>
 </html>
